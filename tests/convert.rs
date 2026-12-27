@@ -907,3 +907,26 @@ async fn entry_authors_are_provenance() {
     let back = converter.to_fhir(&cda.xml, &options()).await.unwrap();
     assert_eq!(resources(&back.bundle, "Provenance").len(), 4);
 }
+
+#[test]
+fn map_checks_catch_unnamed_multi_source_rules_before_conversion() {
+    let map = r#"map "http://example.org/lookup" = "Lookup"
+uses "http://hl7.org/fhir/StructureDefinition/Bundle" as source
+uses "http://hl7.org/fhir/StructureDefinition/Patient" as target
+group Main(source bundle : Bundle, target tgt : Patient) {
+  bundle.entry as entry, entry.fullUrl as url -> tgt.id = url;
+}"#;
+    let valid = map.replace("= url;", "= url \"lookup\";");
+    let inputs = vec![
+        ("invalid.map".to_owned(), map.to_owned()),
+        ("valid.map".to_owned(), valid),
+    ];
+    let problems = Converter::check_maps(&inputs).unwrap();
+    assert!(!problems.contains_key("valid.map"), "{problems:?}");
+    assert!(
+        problems.get("invalid.map").is_some_and(|messages| messages
+            .iter()
+            .any(|s| s.starts_with("5:") && s.contains("several sources needs a name"))),
+        "{problems:?}"
+    );
+}

@@ -377,7 +377,7 @@ impl Converter {
             .await
     }
 
-    /// Checks every map against the definitions: element paths, types, groups.
+    /// Checks syntax, element paths, types, groups and compilation of every map.
     pub fn check_maps(
         sources: &[(String, String)],
     ) -> Result<BTreeMap<String, Vec<String>>, Error> {
@@ -397,7 +397,17 @@ impl Converter {
             let diagnostics = if parse.has_errors() {
                 parse.diagnostics().to_vec()
             } else {
-                fml_check::check(&parse.tree(), &definitions)
+                let tree = parse.tree();
+                let mut diagnostics = fml_check::check(&tree, &definitions);
+                // Type checking alone accepts some rules the converter cannot compile.
+                // Keep compiler warnings advisory, as when loading the maps.
+                diagnostics.extend(
+                    fml_model::compile_tree(&tree)
+                        .diagnostics
+                        .into_iter()
+                        .filter(|d| d.severity == fml_syntax::Severity::Error),
+                );
+                diagnostics
             };
             for diagnostic in diagnostics {
                 let at = index.line_col(text, diagnostic.range.start());
