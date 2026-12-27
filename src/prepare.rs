@@ -590,11 +590,15 @@ pub(crate) fn deduplicate(bundle: &mut Value) {
         let Some(entries) = bundle["entry"].as_array() else {
             return;
         };
-        let mut first_by_content: HashMap<String, String> = HashMap::new();
+        let mut first_by_content: HashMap<Vec<u8>, &str> = HashMap::new();
         let mut replaced: HashMap<String, String> = HashMap::new();
+        let mut fields = Vec::new();
+        let mut key = Vec::new();
         for entry in entries {
-            let resource = &entry["resource"];
-            let Some(kind) = resource["resourceType"].as_str() else {
+            let Some(resource) = entry["resource"].as_object() else {
+                continue;
+            };
+            let Some(kind) = resource.get("resourceType").and_then(Value::as_str) else {
                 continue;
             };
             if !SHARED_TYPES.contains(&kind) {
@@ -603,18 +607,21 @@ pub(crate) fn deduplicate(bundle: &mut Value) {
             let Some(full) = entry["fullUrl"].as_str() else {
                 continue;
             };
-            let mut content = resource.clone();
-            if let Some(object) = content.as_object_mut() {
-                object.remove("id");
+            // Borrow field pairs instead of cloning the resource tree. Match
+            // Map::remove with preserve_order, which swaps in the last field.
+            fields.clear();
+            fields.extend(resource);
+            if let Some(index) = fields.iter().position(|(name, _)| *name == "id") {
+                fields.swap_remove(index);
             }
-            let key = content.to_string();
-            match first_by_content.get(&key) {
-                Some(kept) => {
-                    replaced.insert(full.to_owned(), kept.clone());
-                }
-                None => {
-                    first_by_content.insert(key, full.to_owned());
-                }
+            // Retain the buffer after a hit. On a miss it becomes the stored key.
+            key.clear();
+            key.reserve(128);
+            serde_json::to_writer(&mut key, &fields).expect("JSON fields serialize to bytes");
+            if let Some(kept) = first_by_content.get(&key) {
+                replaced.insert(full.to_owned(), (*kept).to_owned());
+            } else {
+                first_by_content.insert(std::mem::take(&mut key), full);
             }
         }
         if replaced.is_empty() {
@@ -837,5 +844,44 @@ fn repoint(value: &mut Value, replaced: &HashMap<String, String>) {
             }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod dedup_tests {
+    use super::*;
+
+    #[test]
+    fn merges_only_matching_content_and_repoints_until_stable() {
+        let mut bundle = json!({"entry": [
+            {"fullUrl":"org1","resource":{"resourceType":"Organization","id":"1","name":"A","identifier":[{"id":"nested"}]}},
+            {"fullUrl":"org2","resource":{"resourceType":"Organization","id":"2","name":"A","identifier":[{"id":"nested"}]}},
+            {"fullUrl":"org3","resource":{"resourceType":"Organization","id":"3","name":"A","identifier":[{"id":"other"}]}},
+            {"fullUrl":"role1","resource":{"resourceType":"PractitionerRole","organization":{"reference":"org1"}}},
+            {"fullUrl":"role2","resource":{"resourceType":"PractitionerRole","organization":{"reference":"org2"}}},
+            {"fullUrl":"obs","resource":{"resourceType":"Observation","performer":[{"reference":"role2"},{"reference":"org3"}]}},
+        ]});
+        let mut expected = bundle.clone();
+        let entries = expected["entry"].as_array_mut().unwrap();
+        entries.remove(4);
+        entries.remove(1);
+        entries[3]["resource"]["performer"][0]["reference"] = json!("role1");
+        deduplicate(&mut bundle);
+        assert_eq!(bundle.to_string(), expected.to_string());
+        deduplicate(&mut bundle);
+        assert_eq!(bundle, expected);
+    }
+
+    #[test]
+    fn preserves_the_order_of_fields_after_removing_the_resource_id() {
+        // Removing a middle id swaps the last field into its position.
+        let mut bundle = json!({"entry":[
+            {"fullUrl":"first","resource":{"resourceType":"Location","id":"1","name":"Office","status":"active"}},
+            {"fullUrl":"second","resource":{"resourceType":"Location","status":"active","name":"Office"}},
+            {"fullUrl":"third","resource":{"resourceType":"Location","name":"Office","status":"active"}}
+        ]});
+        let expected = json!({"entry":[bundle["entry"][0], bundle["entry"][2]]});
+        deduplicate(&mut bundle);
+        assert_eq!(bundle, expected);
     }
 }
