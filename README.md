@@ -104,6 +104,11 @@ let outcome = fhir.report.to_operation_outcome();     // what was not carried ov
 let cda = converter.to_cda(&fhir.bundle, &ccda_fhir::Options::default()).await?;
 ```
 
+Create the converter once per set of maps and reuse it across documents.
+Initialization parses the embedded models and compiles the FML maps. Each
+conversion starts a fresh report and ID generator. Check the report even
+when conversion succeeds, since a successful conversion can omit content.
+
 Everything is embedded: no files, no network. `Converter::with_maps` runs other maps, to work on
 them without rebuilding (`ccda-fhir --maps maps/ …`).
 

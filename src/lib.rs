@@ -38,7 +38,8 @@ use std::sync::Arc;
 
 use fml_check::{CoreDefinitions, Definitions, PackageDefinitions, Release, TemplateId};
 use fml_engine::{
-    ConceptMapSet, Engine, FhirPathExpressions, IdGenerator, MapSet, RandomIds, SequentialIds,
+    ConceptMapSet, Engine, FhirPathExpressions, IdGenerator, MapResolver, MapSet, RandomIds,
+    SequentialIds,
 };
 use fml_model::model::StructureMap;
 use serde_json::Value;
@@ -107,26 +108,42 @@ pub struct Converter {
     definitions: PackageDefinitions<CoreDefinitions>,
     model: fml_xml::Model,
     maps: MapSet,
-    by_url: HashMap<String, StructureMap>,
+    by_url: HashMap<&'static str, Arc<StructureMap>>,
     concept_maps: ConceptMapSet,
     expressions: FhirPathExpressions,
     /// Template roots the maps route on: what coverage counts as recognised.
     supported: HashSet<String>,
 }
 
+// The import resolver owns every map. Keep only shared handles for the
+// three direct calls, preserving the last definition for each URL.
+fn entry_points(maps: &MapSet) -> HashMap<&'static str, Arc<StructureMap>> {
+    [TO_FHIR, TO_CDA, ORGANIZATION]
+        .into_iter()
+        .filter_map(|url| maps.resolve(url).pop().map(|map| (url, map)))
+        .collect()
+}
+
 impl Converter {
     /// A converter with the embedded maps.
     pub async fn new() -> Result<Self, Error> {
-        let maps = embedded::MAPS
-            .iter()
-            .map(|(name, text)| ((*name).to_owned(), (*text).to_owned()))
-            .collect();
-        Self::with_maps(maps).await
+        Self::from_sources(embedded::MAPS.iter().copied()).await
     }
 
     /// A converter with other maps (`name`, FML text) — for working on the maps without
     /// rebuilding.
     pub async fn with_maps(sources: Vec<(String, String)>) -> Result<Self, Error> {
+        Self::from_sources(
+            sources
+                .iter()
+                .map(|(name, text)| (name.as_str(), text.as_str())),
+        )
+        .await
+    }
+
+    async fn from_sources<'a>(
+        sources: impl Iterator<Item = (&'a str, &'a str)>,
+    ) -> Result<Self, Error> {
         let mut definitions = PackageDefinitions::new(CoreDefinitions::new(Release::R4));
         let mut model = fml_xml::Model::new();
         let resources: Vec<Value> = serde_json::from_str(embedded::MODELS)
@@ -138,9 +155,8 @@ impl Converter {
             model.add(resource);
         }
         let mut maps = MapSet::new();
-        let mut by_url = HashMap::new();
         let mut supported = HashSet::new();
-        for (name, text) in &sources {
+        for (name, text) in sources {
             let compiled = fml_model::compile(text);
             if compiled.has_errors() {
                 let messages: Vec<String> = compiled
@@ -162,11 +178,9 @@ impl Converter {
                     supported.insert(rest[..end].to_owned());
                 }
             }
-            if let Some(url) = &compiled.map.url {
-                by_url.insert(url.clone(), compiled.map.clone());
-            }
             maps.add(compiled.map);
         }
+        let by_url = entry_points(&maps);
         let mut concept_maps = ConceptMapSet::new();
         for (name, text) in embedded::CONCEPT_MAPS {
             let json: Value =
@@ -412,3 +426,28 @@ impl Converter {
 
 /// Shared converters cost one load; this is a convenience for callers that keep one.
 pub type SharedConverter = Arc<Converter>;
+
+#[cfg(test)]
+mod entry_point_tests {
+    use super::*;
+
+    #[test]
+    fn custom_maps_share_the_last_entry_without_requiring_the_reverse_map() {
+        let mut maps = MapSet::new();
+        for name in ["Original", "Replacement"] {
+            let source = format!(
+                r#"map "{TO_FHIR}" = "{name}"
+                group Copy(source src, target tgt) {{ src.id -> tgt.id; }}"#
+            );
+            let compiled = fml_model::compile(&source);
+            assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
+            maps.add(compiled.map);
+        }
+        let entries = entry_points(&maps);
+        let imports = maps.resolve(TO_FHIR);
+        assert_eq!(imports.len(), 2);
+        assert_eq!(entries.len(), 1);
+        assert!(Arc::ptr_eq(&entries[TO_FHIR], &imports[1]));
+        assert!(!entries.contains_key(TO_CDA));
+    }
+}
