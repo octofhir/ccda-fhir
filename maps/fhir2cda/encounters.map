@@ -41,9 +41,9 @@ group EncounterToActivity(source resource : FhirEncounter, source bundle : Bundl
   resource where (id.exists()) -> evaluate(resource, %bundle.entry.where($this.resource.is(Encounter) and $this.resource.id = %resource.id).fullUrl.first()) as ownUrl, evaluate(resource, '|') as written then ProvenanceAuthors(ownUrl, bundle, written, encounter);
   resource.location as location then {
     location.location as ref then {
-      bundle.entry as entry where (fullUrl = %ref.reference) then {
+      bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
         entry.resource : FhirLocation as place -> encounter.participant as participant, participant.typeCode = 'LOC', participant.participantRole as role then LocationToServiceDeliveryLocation(place, role);
-      };
+      } "resolveActivityLocation";
     };
   };
   resource.reasonCode as reason -> encounter.entryRelationship as relationship, relationship.typeCode = 'RSON', relationship.observation as indication then {
@@ -58,7 +58,7 @@ group EncounterToActivity(source resource : FhirEncounter, source bundle : Bundl
   // diagnosis-role) as the hospital admission and discharge diagnosis acts.
   resource.diagnosis as diagnosis then {
     diagnosis.condition as ref then {
-      bundle.entry as entry where (fullUrl = %ref.reference) then {
+      bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
         entry.resource : Condition as condition where (%diagnosis.use.coding.where(system = 'http://terminology.hl7.org/CodeSystem/diagnosis-role' and code = 'DD').exists()) -> encounter.entryRelationship as relationship, relationship.typeCode = 'REFR', relationship.act as act then {
           condition -> act.classCode = 'ACT', act.moodCode = 'EVN';
           condition -> act.templateId as template, template.root = '2.16.840.1.113883.10.20.22.4.33', template.extension = '2015-08-01';
@@ -79,7 +79,7 @@ group EncounterToActivity(source resource : FhirEncounter, source bundle : Bundl
           condition -> act.statusCode as sc, sc.code = 'completed';
           condition -> act.entryRelationship as inner, inner.typeCode = 'SUBJ', inner.observation as observation then ConditionToObservation(condition, bundle, observation);
         };
-      };
+      } "resolveDiagnosis";
     };
   };
 }
@@ -137,26 +137,26 @@ group EncounterToEncompassing(source resource : FhirEncounter, source bundle : B
   // CDA has (admitter, attender, consultant, discharger, referrer).
   resource.participant as participant where (type.coding.where(system = 'http://terminology.hl7.org/CodeSystem/v3-ParticipationType' and code = 'RESP').exists()) then {
     participant.individual as ref then {
-      bundle.entry as entry where (fullUrl = %ref.reference) then {
+      bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
         entry.resource : Practitioner as practitioner -> encounter.responsibleParty as party, party.assignedEntity as entity then PractitionerToAssignedEntity(practitioner, entity);
-      };
+      } "resolveResponsibleParty";
     };
   };
   resource.participant as participant where (type.coding.where(system = 'http://terminology.hl7.org/CodeSystem/v3-ParticipationType' and code in ('ADM' | 'ATND' | 'CON' | 'DIS' | 'REF')).exists()) then {
     participant.individual as ref then {
-      bundle.entry as entry where (fullUrl = %ref.reference) then {
+      bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
         entry.resource : Practitioner as practitioner -> encounter.encounterParticipant as cdaParticipant, cdaParticipant.typeCode = evaluate(participant, type.coding.where(system = 'http://terminology.hl7.org/CodeSystem/v3-ParticipationType' and code in ('ADM' | 'ATND' | 'CON' | 'DIS' | 'REF')).first().code), cdaParticipant.assignedEntity as entity then {
           participant.period as period -> cdaParticipant.time as time then PeriodToIVLTS(period, time);
           practitioner then PractitionerToAssignedEntity(practitioner, entity);
         };
-      };
+      } "resolveParticipant";
     };
   };
   resource.location first as location then {
     location.location as ref then {
-      bundle.entry as entry where (fullUrl = %ref.reference) then {
+      bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
         entry.resource : FhirLocation as place -> encounter.location as cdaLocation, cdaLocation.healthCareFacility as facility then LocationToFacility(place, resource, bundle, facility);
-      };
+      } "resolveFacility";
     };
   };
 }
@@ -171,8 +171,8 @@ group LocationToFacility(source place : FhirLocation, source resource : FhirEnco
     place.address as address -> cdaPlace.addr as addr then AddressToAD(address, addr);
   };
   resource.serviceProvider as ref then {
-    bundle.entry as entry where (fullUrl = %ref.reference) then {
+    bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
       entry.resource : Organization as organization -> facility.serviceProviderOrganization as org then OrganizationToOrganization(organization, org);
-    };
+    } "resolveServiceProvider";
   };
 }

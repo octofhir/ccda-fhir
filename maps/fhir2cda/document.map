@@ -54,20 +54,21 @@ group Header(source composition : Composition, source bundle : Bundle, target cd
   composition where (confidentiality.empty()) -> cda.confidentialityCode as code, code.code = 'N', code.codeSystem = '2.16.840.1.113883.5.25';
   composition.language as language -> cda.languageCode as code, code.code = language;
   composition where (language.empty()) -> cda.languageCode as code, code.code = 'en-US';
+  // Filter on the fullUrl primitive so FHIRPath need not project each entire resource.
   composition.subject as subject then {
-    bundle.entry as entry where (fullUrl = %subject.reference) then {
+    bundle.entry as entry, entry.fullUrl where ($this = %subject.reference) then {
       entry.resource : Patient as patient -> cda.recordTarget as target, target.patientRole as role then PatientToPatientRole(patient, role, bundle);
-    };
+    } "resolveSubject";
   };
   composition.author as author then {
-    bundle.entry as entry where (fullUrl = %author.reference) then {
+    bundle.entry as entry, entry.fullUrl where ($this = %author.reference) then {
       entry.resource as resource -> cda.author as cdaAuthor then Author(resource, composition, bundle, cdaAuthor);
-    };
+    } "resolveAuthor";
   };
   composition.custodian as custodian then {
-    bundle.entry as entry where (fullUrl = %custodian.reference) then {
+    bundle.entry as entry, entry.fullUrl where ($this = %custodian.reference) then {
       entry.resource : Organization as organization -> cda.custodian as c, c.assignedCustodian as assigned, assigned.representedCustodianOrganization as org then OrganizationToCustodian(organization, org);
-    };
+    } "resolveCustodian";
   };
   // Composition.event: documentationOf/serviceEvent (a CCD needs one, with a period).
   composition.event as event -> cda.documentationOf as documentation, documentation.serviceEvent as service, service.classCode = 'PCPR' then {
@@ -82,7 +83,7 @@ group Header(source composition : Composition, source bundle : Bundle, target cd
   composition where (event.empty() and type.coding.where(system = 'http://loinc.org' and code = '34133-9').exists()) -> cda.documentationOf as documentation, documentation.serviceEvent as service, service.classCode = 'PCPR', service.effectiveTime as time, time.low as low, low.nullFlavor = 'UNK', time.high as high, high.nullFlavor = 'UNK';
   composition.attester as attester where (mode = 'legal') then {
     attester.party as party then {
-      bundle.entry as entry where (fullUrl = %party.reference) then {
+      bundle.entry as entry, entry.fullUrl where ($this = %party.reference) then {
         entry.resource : Practitioner as practitioner -> cda.legalAuthenticator as authenticator, authenticator.signatureCode as signature, signature.code = 'S', authenticator.assignedEntity as entity then {
           attester.time as time -> authenticator.time as t then DateTimeToTS(time, t);
           attester where (time.empty()) then {
@@ -97,14 +98,14 @@ group Header(source composition : Composition, source bundle : Bundle, target cd
           };
           role then RoleToAssignedEntity(role, bundle, entity);
         };
-      };
+      } "resolveAttester";
     };
   };
   // The encounter the document is about: componentOf/encompassingEncounter.
   composition.encounter as ref then {
-    bundle.entry as entry where (fullUrl = %ref.reference) then {
+    bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
       entry.resource : Encounter as encounter -> cda.componentOf as componentOf, componentOf.encompassingEncounter as encompassing then EncounterToEncompassing(encounter, bundle, encompassing);
-    };
+    } "resolveEncounter";
   };
   composition -> cda.component as component, component.structuredBody as body then {
     composition.section as section -> body.component as sectionComponent, sectionComponent.section as cdaSection then Section(section, bundle, cdaSection);
@@ -112,9 +113,9 @@ group Header(source composition : Composition, source bundle : Bundle, target cd
     // a section of their own when the Composition has no Social History section.
     composition where (section.code.coding.where(system = 'http://loinc.org' and code = '29762-2').empty()) then {
       composition.subject as subject then {
-        bundle.entry as entry where (fullUrl = %subject.reference) then {
+        bundle.entry as entry, entry.fullUrl where ($this = %subject.reference) then {
           entry.resource : Patient as patient where (extension.where(url in ('http://hl7.org/fhir/us/core/StructureDefinition/us-core-birthsex' | 'http://hl7.org/fhir/us/core/StructureDefinition/us-core-sex' | 'http://hl7.org/fhir/us/core/StructureDefinition/us-core-genderIdentity' | 'http://hl7.org/fhir/us/core/StructureDefinition/us-core-tribal-affiliation')).exists()) -> body.component as sectionComponent, sectionComponent.section as cdaSection then SocialSectionFromPatient(patient, cdaSection);
-        };
+        } "resolveSocialSubject";
       };
     };
   };
@@ -196,7 +197,7 @@ group Section(source section, source bundle : Bundle, target cdaSection : Sectio
     text.div as div -> cdaSection.text = div;
   };
   section.entry as ref then {
-    bundle.entry as entry where (fullUrl = %ref.reference) then {
+    bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
       entry.resource : AllergyIntolerance as allergy -> cdaSection.entry as cdaEntry, cdaEntry.typeCode = 'DRIV', cdaEntry.act as act then AllergyToConcernAct(allergy, bundle, act);
       entry.resource : Condition as condition where (%section.code.coding.where(system = 'http://loinc.org' and code = '75310-3').exists()) -> cdaSection.entry as cdaEntry, cdaEntry.typeCode = 'DRIV', cdaEntry.act as act then ConditionToHealthConcernAct(condition, bundle, act);
       entry.resource : Condition as condition where (%section.code.coding.where(system = 'http://loinc.org' and code = '46241-6').exists()) -> cdaSection.entry as cdaEntry, cdaEntry.typeCode = 'DRIV', cdaEntry.act as act then ConditionToDiagnosisAct(condition, bundle, '2.16.840.1.113883.10.20.22.4.34', '46241-6', 'Hospital admission diagnosis', act);
@@ -232,7 +233,7 @@ group Section(source section, source bundle : Bundle, target cdaSection : Sectio
       entry.resource : Goal as goal -> cdaSection.entry as cdaEntry, cdaEntry.typeCode = 'DRIV', cdaEntry.observation as observation then GoalToObservation(goal, bundle, observation);
       entry.resource : ServiceRequest as request -> cdaSection.entry as cdaEntry, cdaEntry.typeCode = 'DRIV', cdaEntry.procedure as procedure then ServiceRequestToPlanned(request, bundle, procedure);
       entry.resource : Encounter as encounter -> cdaSection.entry as cdaEntry, cdaEntry.typeCode = 'DRIV', cdaEntry.encounter as cdaEncounter then EncounterToActivity(encounter, bundle, cdaEncounter);
-    };
+    } "resolveSectionEntry";
   };
   // The Social History section holds the Patient's birth sex, sex, gender identity and tribal
   // affiliation.

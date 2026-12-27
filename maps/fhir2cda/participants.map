@@ -64,9 +64,9 @@ group DeviceToAssignedAuthor(source src : Device, source bundle : Bundle, target
   src -> tgt.addr as addr, addr.nullFlavor = 'NI';
   src -> tgt.telecom as tel, tel.nullFlavor = 'NI';
   src.owner as ref then {
-    bundle.entry as entry where (fullUrl = %ref.reference) then {
+    bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
       entry.resource : Organization as organization -> tgt.representedOrganization as org then OrganizationToOrganization(organization, org);
-    };
+    } "resolveDeviceOwner";
   };
 }
 
@@ -92,7 +92,7 @@ group OrganizationToCustodian(source src : Organization, target tgt : CustodianO
 // The Practitioner a reference names, as the author (C-CDA Author Participation) of `owner`,
 // at `time` (a FHIR dateTime, or 'UNK' when not known).
 group ReferenceToAuthor(source ref : Reference, source bundle : Bundle, source time, target owner) {
-  bundle.entry as entry where (fullUrl = %ref.reference) then {
+  bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
     entry.resource : Practitioner as practitioner -> owner.author as author, author.templateId as template, template.root = '2.16.840.1.113883.10.20.22.4.119' then {
       time as t where (t.toString() != 'UNK') -> author.time as at, at.value = t;
       time as t where (t.toString() = 'UNK') -> author.time as at, at.nullFlavor = 'UNK';
@@ -103,7 +103,7 @@ group ReferenceToAuthor(source ref : Reference, source bundle : Bundle, source t
       time as t where (t.toString() = 'UNK') -> author.time as at, at.nullFlavor = 'UNK';
       role -> author.assignedAuthor as assigned then RoleToAssignedAuthor(role, bundle, assigned);
     };
-  };
+  } "resolveAuthor";
 }
 
 // The authors US Core Provenance gives a resource (mapping guidance, "CDA ↔ FHIR Provenance"):
@@ -124,7 +124,7 @@ group ProvenanceAuthors(source ownUrl : string, source bundle : Bundle, source w
 // behalf as the represented organization when who does not say it already.
 group AgentToAuthor(source agent, source bundle : Bundle, source time, target statement) {
   agent.who as who then {
-    bundle.entry as entry where (fullUrl = %who.reference) then {
+    bundle.entry as entry, entry.fullUrl where ($this = %who.reference) then {
       entry.resource : Practitioner as practitioner -> statement.author as author, author.templateId as template, template.root = '2.16.840.1.113883.10.20.22.4.119' then {
         time then AuthorTime(time, author);
         practitioner -> author.assignedAuthor as assigned then {
@@ -151,7 +151,7 @@ group AgentToAuthor(source agent, source bundle : Bundle, source time, target st
         time then AuthorTime(time, author);
         organization -> author.assignedAuthor as assigned, assigned.id as id, id.nullFlavor = 'NA', assigned.representedOrganization as org then OrganizationToOrganization(organization, org);
       };
-    };
+    } "resolveAgent";
   };
 }
 
@@ -163,18 +163,18 @@ group AuthorTime(source time, target author : Author) {
 // The Organization an agent acted on behalf of, as the represented organization.
 group OnBehalfOf(source agent, source bundle : Bundle, target assigned : AssignedAuthor) {
   agent.onBehalfOf as ref then {
-    bundle.entry as entry where (fullUrl = %ref.reference) then {
+    bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
       entry.resource : Organization as organization -> assigned.representedOrganization as org then OrganizationToOrganization(organization, org);
-    };
+    } "resolveOnBehalfOf";
   };
 }
 
 // A PractitionerRole as an assigned author: the Practitioner, the role's code, the Organization.
 group RoleToAssignedAuthor(source role : PractitionerRole, source bundle : Bundle, target assigned : AssignedAuthor) {
   role.practitioner as ref then {
-    bundle.entry as entry where (fullUrl = %ref.reference) then {
+    bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
       entry.resource : Practitioner as practitioner then PractitionerToAssignedAuthor(practitioner, assigned);
-    };
+    } "resolveAuthorPractitioner";
   };
   role where (practitioner.empty()) -> assigned.id as id, id.nullFlavor = 'NI';
   role.code first as code -> assigned.code = create('CE') as c then CodeableConceptToCD(code, c);
@@ -183,19 +183,19 @@ group RoleToAssignedAuthor(source role : PractitionerRole, source bundle : Bundl
     role -> assigned.telecom as tel, tel.nullFlavor = 'NI';
   };
   role.organization as ref then {
-    bundle.entry as entry where (fullUrl = %ref.reference) then {
+    bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
       entry.resource : Organization as organization -> assigned.representedOrganization as org then OrganizationToOrganization(organization, org);
-    };
+    } "resolveAuthorOrganization";
   };
 }
 
 // The Practitioner or Organization a reference names, as a performer of `owner`.
 group ReferenceToPerformer(source ref : Reference, source bundle : Bundle, target owner) {
-  bundle.entry as entry where (fullUrl = %ref.reference) then {
+  bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
     entry.resource : Practitioner as practitioner -> owner.performer as performer, performer.typeCode = 'PRF', performer.assignedEntity as entity then PractitionerToAssignedEntity(practitioner, entity);
     entry.resource : PractitionerRole as role -> owner.performer as performer, performer.typeCode = 'PRF', performer.assignedEntity as entity then RoleToAssignedEntity(role, bundle, entity);
     entry.resource : Organization as organization -> owner.performer as performer, performer.typeCode = 'PRF', performer.assignedEntity as entity, entity.id as id, id.nullFlavor = 'NA', entity.addr as addr, addr.nullFlavor = 'NI', entity.telecom as tel, tel.nullFlavor = 'NI', entity.representedOrganization as org then OrganizationToOrganization(organization, org);
-  };
+  } "resolvePerformer";
 }
 
 // Annotation → C-CDA Comment Activity, in an entryRelationship of `owner`.
@@ -211,9 +211,9 @@ group AnnotationToComment(source note : Annotation, target owner) {
 // A PractitionerRole as an assigned entity: the Practitioner, the role's code, the Organization.
 group RoleToAssignedEntity(source role : PractitionerRole, source bundle : Bundle, target entity : AssignedEntity) {
   role.practitioner as ref then {
-    bundle.entry as entry where (fullUrl = %ref.reference) then {
+    bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
       entry.resource : Practitioner as practitioner then PractitionerToAssignedEntity(practitioner, entity);
-    };
+    } "resolveEntityPractitioner";
   };
   role where (practitioner.empty()) then {
     role -> entity.id as id, id.nullFlavor = 'NI';
@@ -222,8 +222,8 @@ group RoleToAssignedEntity(source role : PractitionerRole, source bundle : Bundl
   };
   role.code first as code -> entity.code = create('CE') as c then CodeableConceptToCD(code, c);
   role.organization as ref then {
-    bundle.entry as entry where (fullUrl = %ref.reference) then {
+    bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
       entry.resource : Organization as organization -> entity.representedOrganization as org then OrganizationToOrganization(organization, org);
-    };
+    } "resolveEntityOrganization";
   };
 }

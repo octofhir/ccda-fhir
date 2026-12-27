@@ -48,12 +48,12 @@ group DocumentReferenceToNote(source resource : DocumentReference, source bundle
   // The encounter, by its id.
   resource.context as context then {
     context.encounter first as ref then {
-      bundle.entry as entry where (fullUrl = %ref.reference) then {
+      bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
         entry.resource : FhirEncounter as encounter -> act.entryRelationship as relationship, relationship.typeCode = 'COMP', relationship.inversionInd = true, relationship.encounter as cdaEncounter, cdaEncounter.classCode = 'ENC', cdaEncounter.moodCode = 'EVN' then {
           encounter.identifier as identifier -> cdaEncounter.id as id then IdentifierToII(identifier, id);
           encounter where (identifier.empty()) -> cdaEncounter.id as id, id.nullFlavor = 'NI';
         };
-      };
+      } "resolveEncounter";
       ref.identifier as identifier where (%ref.reference.empty()) -> act.entryRelationship as relationship, relationship.typeCode = 'COMP', relationship.inversionInd = true, relationship.encounter as cdaEncounter, cdaEncounter.classCode = 'ENC', cdaEncounter.moodCode = 'EVN', cdaEncounter.id as id then IdentifierToII(identifier, id);
     };
   };

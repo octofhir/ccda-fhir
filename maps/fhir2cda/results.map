@@ -38,24 +38,24 @@ group ReportToOrganizer(source report : DiagnosticReport, source bundle : Bundle
   };
   report.effective : Period as effective -> organizer.effectiveTime as time then PeriodToIVLTS(effective, time);
   report.specimen as ref then {
-    bundle.entry as entry where (fullUrl = %ref.reference) then {
+    bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
       entry.resource : Specimen as specimen -> organizer.specimen as cdaSpecimen then SpecimenToCda(specimen, cdaSpecimen);
-    };
+    } "resolveReportSpecimen";
   };
   report where (id.exists()) -> evaluate(report, %bundle.entry.where(resource.is(DiagnosticReport) and resource.id = %report.id).fullUrl.first()) as ownUrl, evaluate(report, '|') as written then ProvenanceAuthors(ownUrl, bundle, written, organizer);
   report.result as ref then {
-    bundle.entry as entry where (fullUrl = %ref.reference) then {
+    bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
       entry.resource : Observation as observation -> organizer.component as component, component.observation as result then {
         observation -> result.templateId as template, template.root = '2.16.840.1.113883.10.20.22.4.2', template.extension = '2023-05-01';
         observation.status as status -> result.statusCode as sc, sc.code = evaluate(status, iif($this in ('registered' | 'preliminary'), 'active', iif($this = 'cancelled', 'cancelled', iif($this = 'entered-in-error', 'aborted', 'completed'))));
         observation then ObservationToCda(observation, bundle, result);
         observation.specimen as specimenRef then {
-          bundle.entry as specimenEntry where (fullUrl = %specimenRef.reference) then {
+          bundle.entry as specimenEntry, specimenEntry.fullUrl where ($this = %specimenRef.reference) then {
             specimenEntry.resource : Specimen as specimen -> result.specimen as cdaSpecimen then SpecimenToCda(specimen, cdaSpecimen);
-          };
+          } "resolveResultSpecimen";
         };
       };
-    };
+    } "resolveResult";
   };
 }
 
@@ -90,9 +90,9 @@ group PanelToOrganizer(source panel : Observation, source bundle : Bundle, targe
   panel.effective : dateTime as effective -> organizer.effectiveTime as time then DateTimeToTS(effective, time);
   panel.effective : Period as effective -> organizer.effectiveTime as time then PeriodToIVLTS(effective, time);
   panel.hasMember as ref then {
-    bundle.entry as entry where (fullUrl = %ref.reference) then {
+    bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
       entry.resource : Observation as observation -> organizer.component as component, component.observation as vital then VitalToCda(observation, bundle, vital);
-    };
+    } "resolvePanelMember";
   };
   // A panel's authors; a vital sign on its own has them on the observation.
   panel where (id.exists() and hasMember.exists()) -> evaluate(panel, %bundle.entry.where(resource.is(Observation) and resource.id = %panel.id).fullUrl.first()) as ownUrl, evaluate(panel, '|') as written then ProvenanceAuthors(ownUrl, bundle, written, organizer);

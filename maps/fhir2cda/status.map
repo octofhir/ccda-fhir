@@ -37,9 +37,9 @@ group StatusOrganizer(source panel : Observation, source bundle : Bundle, source
   panel.effective : dateTime as effective -> organizer.effectiveTime as time then DateTimeToTS(effective, time);
   panel.effective : Period as effective -> organizer.effectiveTime as time then PeriodToIVLTS(effective, time);
   panel.hasMember as ref then {
-    bundle.entry as entry where (fullUrl = %ref.reference) then {
+    bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
       entry.resource : Observation as member -> organizer.component as component, component.observation as cda then StatusObservationToCda(member, bundle, kind, cda);
-    };
+    } "resolveStatusMember";
   };
   panel where (id.exists()) -> evaluate(panel, %bundle.entry.where(resource.is(Observation) and resource.id = %panel.id).fullUrl.first()) as ownUrl, evaluate(panel, '|') as written then ProvenanceAuthors(ownUrl, bundle, written, organizer);
 }

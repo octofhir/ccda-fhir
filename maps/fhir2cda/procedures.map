@@ -47,19 +47,19 @@ group ProcedureToCda(source resource : FhirProcedure, source bundle : Bundle, ta
   resource.note as note then AnnotationToComment(note, procedure);
   // Where it was done: a service delivery location.
   resource.location as ref then {
-    bundle.entry as entry where (fullUrl = %ref.reference) then {
+    bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
       entry.resource : FhirLocation as place -> procedure.participant as participant, participant.typeCode = 'LOC', participant.participantRole as role then LocationToServiceDeliveryLocation(place, role);
-    };
+    } "resolveLocation";
   };
   // Devices it placed or used: Product Instances, with their UDI Organizers.
   resource.focalDevice as focal then {
     focal.manipulated as ref then {
-      bundle.entry as entry where (fullUrl = %ref.reference) then {
+      bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
         entry.resource : Device as device -> procedure.participant as participant, participant.typeCode = 'DEV', participant.participantRole as role then {
           device then DeviceToProductInstance(device, role);
           device then DeviceToUdiOrganizer(device, procedure);
         };
-      };
+      } "resolveDevice";
     };
   };
 }

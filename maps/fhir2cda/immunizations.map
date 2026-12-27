@@ -39,9 +39,9 @@ group ImmunizationToActivity(source immunization : Immunization, source bundle :
     immunization.vaccineCode as code -> material.code = create('CE') as c then CodeableConceptToCD(code, c);
     immunization.lotNumber as lot -> material.lotNumberText as t, t.xmlText = lot;
     immunization.manufacturer as ref then {
-      bundle.entry as entry where (fullUrl = %ref.reference) then {
+      bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
         entry.resource : Organization as organization -> product.manufacturerOrganization as org then OrganizationToOrganization(organization, org);
-      };
+      } "resolveManufacturer";
     };
   };
   immunization.performer as performer where (function.coding.code.empty() or function.coding.code contains 'AP') then {

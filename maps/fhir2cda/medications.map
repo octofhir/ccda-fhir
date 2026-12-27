@@ -35,22 +35,22 @@ group MedicationRequestToActivity(source request : MedicationRequest, source bun
     request.medication : CodeableConcept as code -> material.code = create('CE') as c then CodeableConceptToCD(code, c);
     request where (medicationCodeableConcept.exists().not() and medicationReference.exists().not()) -> material.code as code, code.nullFlavor = 'NI';
     request.medication : Reference as ref then {
-      bundle.entry as entry where (fullUrl = %ref.reference) then {
+      bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
         entry.resource : Medication as medication then {
           medication.code as code -> material.code = create('CE') as c then CodeableConceptToCD(code, c);
           medication.identifier as identifier -> product.id as id then IdentifierToII(identifier, id);
           medication.manufacturer as manufacturer then {
-            bundle.entry as orgEntry where (fullUrl = %manufacturer.reference) then {
+            bundle.entry as orgEntry, orgEntry.fullUrl where ($this = %manufacturer.reference) then {
               orgEntry.resource : Organization as organization -> product.manufacturerOrganization as org then OrganizationToOrganization(organization, org);
-            };
+            } "resolveManufacturer";
           };
         };
-      };
+      } "resolveProduct";
     };
   };
   // The medication's form (administrationUnitCode) and its vehicle (a Drug Vehicle participant).
   request.medication : Reference as ref then {
-    bundle.entry as entry where (fullUrl = %ref.reference) then {
+    bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
       entry.resource : Medication as medication then {
         // C-CDA 5.0.0 (dose-unit-or-admin-unit): no administration unit when the dose has a unit.
         medication.form as form where (%request.dosageInstruction.doseAndRate.dose.where(code.exists() or unit.exists()).empty()) -> activity.administrationUnitCode = create('CE') as c then CodeableConceptToCD(form, c);
@@ -63,7 +63,7 @@ group MedicationRequestToActivity(source request : MedicationRequest, source bun
           };
         };
       };
-    };
+    } "resolveForm";
   };
   request.requester as ref -> evaluate(request, iif(authoredOn.hasValue(), authoredOn, 'UNK')) as time then ReferenceToAuthor(ref, bundle, time, activity);
   request where (id.exists()) -> evaluate(request, %bundle.entry.where(resource.is(MedicationRequest) and resource.id = %request.id).fullUrl.first()) as ownUrl, evaluate(request, iif(requester.reference.exists(), '|' + requester.reference.join('|') + '|', '|')) as written then ProvenanceAuthors(ownUrl, bundle, written, activity);

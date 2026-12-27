@@ -53,14 +53,14 @@ group SocialToCda(source observation : Observation, source bundle : Bundle, targ
     observation -> cda.sdtcCategory as category, category.code = 'survey', category.codeSystem = '2.16.840.1.113883.4.642.1.1125';
     observation then ObservationToCda(observation, bundle, cda);
     observation.hasMember as ref then {
-      bundle.entry as entry where (fullUrl = %ref.reference) then {
+      bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
         entry.resource : Observation as member -> cda.entryRelationship as relationship, relationship.typeCode = 'COMP', relationship.observation as supporting then {
           member -> supporting.classCode = 'OBS', supporting.moodCode = 'EVN';
           member -> supporting.templateId as template, template.root = '2.16.840.1.113883.10.20.22.4.86', template.extension = '2022-06-01';
           member -> supporting.statusCode as sc, sc.code = 'completed';
           member then ObservationToCda(member, bundle, supporting);
         };
-      };
+      } "resolveSocialMember";
     };
   };
   // Any other: a Social History Observation.

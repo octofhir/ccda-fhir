@@ -24,9 +24,9 @@ group PatientToPatientRole(source patient : Patient, target role : PatientRole, 
   patient where (telecom.empty()) -> role.telecom as tel, tel.nullFlavor = 'NI';
   patient -> role.patient as p then PatientToCdaPatient(patient, p);
   patient.managingOrganization as ref then {
-    bundle.entry as entry where (fullUrl = %ref.reference) then {
+    bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
       entry.resource : Organization as organization -> role.providerOrganization as org then OrganizationToOrganization(organization, org);
-    };
+    } "resolveManagingOrganization";
   };
 }
 

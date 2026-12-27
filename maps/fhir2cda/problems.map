@@ -77,13 +77,13 @@ group ConditionToObservation(source condition : Condition, source bundle : Bundl
   // Its evidence: supporting observations (an assessment scale for a screening or assessment).
   condition.evidence as evidence then {
     evidence.detail as ref then {
-      bundle.entry as entry where (fullUrl = %ref.reference) then {
+      bundle.entry as entry, entry.fullUrl where ($this = %ref.reference) then {
         entry.resource : FhirObservation as supporting where (category.coding.where(code = 'survey').exists()) -> observation.entryRelationship as relationship, relationship.typeCode = 'SPRT', relationship.observation as cda then SocialToCda(supporting, bundle, cda);
         entry.resource : FhirObservation as supporting where (category.coding.where(code = 'survey').empty()) -> observation.entryRelationship as relationship, relationship.typeCode = 'SPRT', relationship.observation as cda then {
           supporting -> cda.statusCode as sc, sc.code = 'completed';
           supporting then ObservationToCda(supporting, bundle, cda);
         };
-      };
+      } "resolveEvidence";
     };
   };
 }

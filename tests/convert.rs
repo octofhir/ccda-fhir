@@ -175,6 +175,39 @@ async fn all_first_stage_domains_convert() {
 }
 
 #[tokio::test]
+async fn record_target_follows_the_subject_reference_only() {
+    let converter = converter().await;
+    let url = "https://example.org/Patient/selected";
+    for (reference, expected) in [
+        (url, true),
+        ("Patient/selected", true),
+        ("Patient/unknown", false),
+        ("https://other.example.org/Patient/selected", false),
+    ] {
+        let bundle = serde_json::json!({
+            "resourceType": "Bundle", "type": "document",
+            "entry": [
+                {"resource": {"resourceType": "Composition", "subject": {"reference": reference}}},
+                {"resource": {"resourceType": "Patient", "id": "other", "gender": "male"}},
+                {"fullUrl": url, "resource": {"resourceType": "Patient", "id": "selected", "gender": "female"}}
+            ]
+        });
+        let cda = converter.to_cda(&bundle, &options()).await.unwrap();
+        let document = fml_xml::read(&cda.xml, converter.model(), Some(CLINICAL_DOCUMENT)).unwrap();
+        let targets = document.json["recordTarget"]
+            .as_array()
+            .map_or(&[][..], Vec::as_slice);
+        assert_eq!(targets.len(), usize::from(expected), "{reference}");
+        if expected {
+            assert_eq!(
+                targets[0]["patientRole"]["patient"]["administrativeGenderCode"]["code"], "F",
+                "{reference}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn back_to_cda_reads_as_the_model() {
     let converter = converter().await;
     for name in ["ccd-1.xml", "ccd-2.xml"] {
